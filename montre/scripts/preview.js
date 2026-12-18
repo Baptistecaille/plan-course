@@ -14,7 +14,7 @@ fs.writeFileSync(
 const g = q.generate;
 q.generate = (u, o, c) => {
   console.log('\\nLIEN QR : ' + u + '\\n');
-  return g(u, o, c);
+  return g.call(q, u, o, c);
 };
 `
 )

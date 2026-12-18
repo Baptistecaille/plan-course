@@ -29,4 +29,15 @@ Plan d'entraînement course à pied de Baptiste, lu par l'app montre **FC Footin
 
 `semaine` : séances au choix (ordre du défilement). `seances` : séances datées, proposées en premier le jour J (optionnel).
 
+`zones` (optionnel) : FC de début de Z2, Z3, Z4 et Z5, ex. `[155, 164, 172, 182]`. Sinon, zones calculées en % de `fcSeuil`.
+
+`etapes` (optionnel, sur une séance) : séance guidée. Chaque étape a un `nom` (court), une `duree` en secondes **ou** une `distance` en mètres, et `effort: true` pour les intervalles. `{ "repeter": 3, "etapes": [...] }` répète un bloc (la dernière récup est sautée). Exemple :
+
+```json
+{ "type": "seuil", "titre": "Seuil 3x8'", "etapes": [
+  { "nom": "Echauff.", "duree": 900 },
+  { "repeter": 3, "etapes": [ { "nom": "Seuil", "duree": 480, "effort": true }, { "nom": "Recup", "duree": 120 } ] },
+  { "nom": "Retour", "duree": 600 } ] }
+```
+
 Types avec alerte : `footing`, `longue`, `recup`. Tous les autres (`seuil`, `fractionne`, `cotes`...) passent en mode libre. Titres de 16 caractères au maximum.

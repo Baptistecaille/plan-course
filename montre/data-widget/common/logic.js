@@ -1,9 +1,13 @@
 // Logique pure (sans API de la montre) : testable avec Node.
 
-export function zonePour(fc, fcSeuil, zones) {
+// bornes (optionnel) : FC de début de Z2, Z3, Z4, Z5, ex. [155, 164, 172, 182] (lues dans le plan).
+// Sinon les zones sont calculées en % de la FC seuil.
+export function zonePour(fc, fcSeuil, zones, bornes) {
   if (!fc || fc <= 0) return null
-  for (let i = 0; i < zones.length; i++) {
-    if (fc < Math.round(zones[i].maxPct * fcSeuil)) return Object.assign({ index: i }, zones[i])
+  const ok = Array.isArray(bornes) && bornes.length === zones.length - 1
+  for (let i = 0; i < zones.length - 1; i++) {
+    const haut = ok ? bornes[i] : Math.round(zones[i].maxPct * fcSeuil)
+    if (fc < haut) return Object.assign({ index: i }, zones[i])
   }
   return Object.assign({ index: zones.length - 1 }, zones[zones.length - 1])
 }
@@ -108,13 +112,16 @@ export function reglagesDuJour(plan, aujourdhui, defauts) {
 export function optionsDuPlan(plan, aujourdhui, defauts) {
   const fcSeuil = (plan && plan.fcSeuil) || defauts.fcSeuil
   const plafondDefaut = (plan && plan.plafondFooting) || defauts.plafond
+  const bornes = bornesValides(plan && plan.zones)
   const vers = (s) => {
     const facile = TYPES_FACILES.indexOf(s.type) >= 0
     return {
       titre: s.titre || (facile ? 'FOOTING' : 'SEANCE'),
       modeFooting: facile,
       plafond: facile && s.plafond ? s.plafond : plafondDefaut,
-      fcSeuil
+      fcSeuil,
+      bornes,
+      etapes: Array.isArray(s.etapes) ? aplatirEtapes(s.etapes) : null
     }
   }
   const options = []
@@ -124,7 +131,121 @@ export function optionsDuPlan(plan, aujourdhui, defauts) {
   if (plan && Array.isArray(plan.semaine)) {
     plan.semaine.filter((x) => x && x.type).forEach((x) => options.push(vers(x)))
   }
-  options.push({ titre: `FOOTING max ${plafondDefaut}`, modeFooting: true, plafond: plafondDefaut, fcSeuil })
-  options.push({ titre: 'LIBRE', modeFooting: false, plafond: plafondDefaut, fcSeuil })
+  options.push({ titre: `FOOTING max ${plafondDefaut}`, modeFooting: true, plafond: plafondDefaut, fcSeuil, bornes, etapes: null })
+  options.push({ titre: 'LIBRE', modeFooting: false, plafond: plafondDefaut, fcSeuil, bornes, etapes: null })
   return options
+}
+
+function bornesValides(z) {
+  if (!Array.isArray(z) || z.length !== 4) return null
+  for (let i = 0; i < 4; i++) {
+    if (typeof z[i] !== 'number' || z[i] <= 0 || (i > 0 && z[i] <= z[i - 1])) return null
+  }
+  return z
+}
+
+// --- Séances guidées ---
+
+// Déplie les répétitions : [{ repeter: 3, etapes: [...] }] -> liste plate d'étapes.
+// Chaque étape d'effort reçoit son numéro (rep) et le total (reps).
+export function aplatirEtapes(etapes) {
+  const plat = []
+  etapes.forEach((e) => {
+    if (e && e.repeter > 0 && Array.isArray(e.etapes)) {
+      for (let r = 1; r <= e.repeter; r++) {
+        e.etapes.forEach((x) => {
+          // La dernière récup d'une série est inutile : on la saute.
+          if (r === e.repeter && !x.effort && x === e.etapes[e.etapes.length - 1]) return
+          plat.push(Object.assign({}, x, x.effort ? { rep: r, reps: e.repeter } : {}))
+        })
+      }
+    } else if (e && (e.duree > 0 || e.distance > 0)) {
+      plat.push(Object.assign({}, e))
+    }
+  })
+  return plat
+}
+
+// "1:15:15" ou "15:15" -> secondes.
+export function parseDuree(txt) {
+  if (typeof txt === 'number') return txt
+  if (!txt) return 0
+  const p = String(txt).split(':').map((x) => parseInt(x, 10) || 0)
+  return p.reduce((acc, x) => acc * 60 + x, 0)
+}
+
+// Suit la progression dans les étapes à partir du temps et de la distance de la séance.
+// maj(tempsS, distanceM) -> { index, etape, restant, unite, transition }
+// transition : 'effort', 'recup' ou 'fin' quand on vient de changer d'étape, sinon null.
+export function creerGuide(etapes) {
+  const etat = { index: 0, debutT: 0, debutD: 0, fini: false }
+
+  function maj(t, d) {
+    let transition = null
+    if (etapes.length === 0) return null
+    // Nouvelle séance (temps revenu en arrière) : on repart du début.
+    if (t < etat.debutT) {
+      etat.index = 0
+      etat.debutT = 0
+      etat.debutD = 0
+      etat.fini = false
+    }
+    while (!etat.fini) {
+      const e = etapes[etat.index]
+      const atteint = e.distance > 0 ? d - etat.debutD >= e.distance : t - etat.debutT >= e.duree
+      if (!atteint) break
+      etat.debutT = e.distance > 0 ? t : etat.debutT + e.duree
+      etat.debutD = d
+      etat.index++
+      if (etat.index >= etapes.length) {
+        etat.fini = true
+        transition = 'fin'
+      } else {
+        transition = etapes[etat.index].effort ? 'effort' : 'recup'
+      }
+    }
+    if (etat.fini) return { index: etapes.length, etape: null, restant: 0, unite: 's', transition }
+    const e = etapes[etat.index]
+    const restant = e.distance > 0 ? Math.max(0, Math.round(e.distance - (d - etat.debutD))) : Math.max(0, e.duree - (t - etat.debutT))
+    return { index: etat.index, etape: e, restant, unite: e.distance > 0 ? 'm' : 's', transition }
+  }
+
+  return { maj, etat }
+}
+
+export function texteEtape(r) {
+  if (!r) return ''
+  if (!r.etape) return 'TERMINE'
+  const e = r.etape
+  const nom = e.rep ? `${e.nom} ${e.rep}/${e.reps}` : e.nom
+  if (r.unite === 'm') return `${nom} ${r.restant}m`
+  const m = Math.floor(r.restant / 60)
+  const s = r.restant % 60
+  return `${nom} ${m}:${s < 10 ? '0' + s : s}`
+}
+
+// --- Bilan de sortie ---
+
+export function creerBilan() {
+  const b = { auDessusS: 0, alertes: 0, fcMax: 0, dernier: null }
+  // Ajoute une mesure ; les trous de plus de 5 s (écran non affiché) ne sont pas comptés.
+  function mesure(fc, maintenantMs, auDessus) {
+    if (fc > b.fcMax) b.fcMax = fc
+    if (b.dernier !== null && auDessus) {
+      const dt = (maintenantMs - b.dernier) / 1000
+      if (dt > 0 && dt <= 5) b.auDessusS += dt
+    }
+    b.dernier = maintenantMs
+  }
+  function alerte() {
+    b.alertes++
+  }
+  return { mesure, alerte, b }
+}
+
+export function texteBilan(b, plafond) {
+  const t = Math.round(b.auDessusS)
+  const m = Math.floor(t / 60)
+  const s = t % 60
+  return `>${plafond} ${m}:${s < 10 ? '0' + s : s} x${b.alertes}`
 }

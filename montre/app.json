@@ -6,8 +6,8 @@
     "appType": "app",
     "extType": "workout",
     "version": {
-      "code": 3,
-      "name": "1.2.0"
+      "code": 4,
+      "name": "1.3.0"
     },
     "icon": "icon.png",
     "vender": "baptiste",
@@ -15,7 +15,8 @@
   },
   "permissions": [
     "data:user.hd.heart_rate",
-    "device:os.local_storage"
+    "device:os.local_storage",
+    "data:user.hd.workout"
   ],
   "runtime": {
     "apiVersion": {

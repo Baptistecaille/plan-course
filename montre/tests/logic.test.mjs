@@ -105,3 +105,73 @@ test('options au tap : séance du jour, semaine, puis footing et libre', () => {
   assert.deepEqual(optionsDuPlan(p, '2026-12-21', defauts).length, 5)
   assert.deepEqual(optionsDuPlan(null, '2026-12-21', defauts).map((x) => x.titre), ['FOOTING max 160', 'LIBRE'])
 })
+
+import { aplatirEtapes, creerGuide, texteEtape, parseDuree, creerBilan, texteBilan } from '../data-widget/common/logic.js'
+
+test('zones lues dans le plan', () => {
+  const b = [150, 160, 170, 180]
+  assert.equal(zonePour(149, 182, ZONES, b).nom, 'Z1')
+  assert.equal(zonePour(150, 182, ZONES, b).nom, 'Z2')
+  assert.equal(zonePour(179, 182, ZONES, b).nom, 'Z4')
+  assert.equal(zonePour(180, 182, ZONES, b).nom, 'Z5')
+  const o = optionsDuPlan({ zones: b }, '2026-12-21', defauts)
+  assert.deepEqual(o[0].bornes, b)
+  assert.equal(optionsDuPlan({ zones: [1, 2] }, '2026-12-21', defauts)[0].bornes, null)
+})
+
+const seuil = [
+  { nom: 'Echauff.', duree: 900 },
+  { repeter: 3, etapes: [{ nom: 'Seuil', duree: 480, effort: true }, { nom: 'Recup', duree: 120 }] },
+  { nom: 'Retour', duree: 600 }
+]
+
+test('déplier les répétitions sans la dernière récup', () => {
+  const p = aplatirEtapes(seuil)
+  assert.deepEqual(p.map((e) => e.nom), ['Echauff.', 'Seuil', 'Recup', 'Seuil', 'Recup', 'Seuil', 'Retour'])
+  assert.equal(p[5].rep, 3)
+})
+
+test('guide au temps : transitions et texte', () => {
+  const g = creerGuide(aplatirEtapes(seuil))
+  assert.equal(texteEtape(g.maj(0, 0)), 'Echauff. 15:00')
+  assert.equal(g.maj(899, 0).transition, null)
+  const r = g.maj(900, 0)
+  assert.equal(r.transition, 'effort')
+  assert.equal(texteEtape(r), 'Seuil 1/3 8:00')
+  assert.equal(g.maj(1380, 0).transition, 'recup')
+  // rattrapage après une longue absence de l'écran
+  const r2 = g.maj(900 + 3 * 480 + 2 * 120 + 10, 0)
+  assert.equal(r2.etape.nom, 'Retour')
+  assert.equal(r2.transition, 'recup')
+  assert.equal(g.maj(9999, 0).transition, 'fin')
+  assert.equal(texteEtape(g.maj(10000, 0)), 'TERMINE')
+})
+
+test('guide à la distance (400 m)', () => {
+  const g = creerGuide(aplatirEtapes([{ nom: 'Echauff.', duree: 600 }, { repeter: 2, etapes: [{ nom: '400m', distance: 400, effort: true }, { nom: 'Recup', duree: 90 }] }]))
+  g.maj(600, 2000)
+  assert.equal(texteEtape(g.maj(650, 2150)), '400m 1/2 250m')
+  const r = g.maj(700, 2400)
+  assert.equal(r.transition, 'recup')
+  assert.equal(texteEtape(g.maj(760, 2450)), 'Recup 0:30')
+  assert.equal(g.maj(790, 2500).transition, 'effort')
+  assert.equal(g.maj(900, 2900).transition, 'fin')
+})
+
+test('durée texte -> secondes', () => {
+  assert.equal(parseDuree('1:15:15'), 4515)
+  assert.equal(parseDuree('08:05'), 485)
+  assert.equal(parseDuree(''), 0)
+})
+
+test('bilan : temps au-dessus et alertes', () => {
+  const b = creerBilan()
+  b.mesure(150, 0, false)
+  b.mesure(165, 1000, true)
+  b.mesure(166, 2000, true)
+  b.mesure(166, 60000, true) // trou de 58 s : non compté
+  b.alerte()
+  assert.equal(b.b.auDessusS, 2)
+  assert.equal(b.b.fcMax, 166)
+  assert.equal(texteBilan(b.b, 160), '>160 0:02 x1')
+})

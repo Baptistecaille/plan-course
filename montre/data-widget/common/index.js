@@ -12,6 +12,7 @@ import { px } from '@zos/utils'
 import { HeartRate, Vibrator, Time, VIBRATOR_SCENE_STRONG_REMINDER, VIBRATOR_SCENE_SHORT_LIGHT } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
 import { localStorage } from '@zos/storage'
+import { getSportData } from '@zos/app-access'
 
 import {
   FC_SEUIL,
@@ -21,34 +22,52 @@ import {
   MARGE_RETOUR_BPM,
   ZONES
 } from './config'
-import { zonePour, creerAlerte, optionsDuPlan, dateISO } from './logic'
+import {
+  zonePour,
+  creerAlerte,
+  optionsDuPlan,
+  dateISO,
+  creerGuide,
+  texteEtape,
+  parseDuree,
+  creerBilan,
+  texteBilan
+} from './logic'
 
 const CLE_MODE = 'modeFooting'
 const CLE_PLAN = 'plan'
+const CLE_BILAN = 'bilan'
 const ROUGE = 0xff3b30
 const GRIS = 0x555555
 
 let heartRate = null
 let vibrator = null
 
+// Motifs : [type, durée ms] répétés. alerte = 3 fortes, rappel = 2 fortes,
+// effort (début d'un intervalle) = 3 fortes, recup = 2 légères, fin = 4 fortes, retour = 1 légère.
+const MOTIFS = {
+  alerte: ['STRONG_SHORT', 3],
+  rappel: ['STRONG_SHORT', 2],
+  effort: ['STRONG_SHORT', 3],
+  recup: ['GENTLE_SHORT', 2],
+  fin: ['STRONG_SHORT', 4],
+  retour: ['GENTLE_SHORT', 1]
+}
+
 function vibrer(action) {
   try {
     if (!vibrator) vibrator = new Vibrator()
     const t = vibrator.getType ? vibrator.getType() : null
-    if (t && action !== 'retour') {
-      // Alerte : 3 vibrations fortes (2 pour le rappel), bien distinctes d'une notification.
-      const n = action === 'alerte' ? 3 : 2
+    const [type, n] = MOTIFS[action] || MOTIFS.retour
+    if (t) {
       const motif = []
       for (let i = 0; i < n; i++) {
-        motif.push({ type: t.STRONG_SHORT, duration: 350 })
+        motif.push({ type: t[type], duration: type === 'STRONG_SHORT' ? 350 : 200 })
         motif.push({ type: t.PAUSE, duration: 200 })
       }
       vibrator.start(motif)
-    } else if (t) {
-      // Retour sous le plafond : une vibration légère.
-      vibrator.start([{ type: t.GENTLE_SHORT, duration: 200 }])
     } else {
-      vibrator.setMode(action === 'retour' ? VIBRATOR_SCENE_SHORT_LIGHT : VIBRATOR_SCENE_STRONG_REMINDER)
+      vibrator.setMode(type === 'GENTLE_SHORT' ? VIBRATOR_SCENE_SHORT_LIGHT : VIBRATOR_SCENE_STRONG_REMINDER)
       vibrator.start()
     }
   } catch (e) {
@@ -74,7 +93,16 @@ const etat = {
   titre: 'FOOTING max ' + PLAFOND_FOOTING,
   jour: null,
   options: [],
-  index: 0
+  index: 0,
+  bornes: null,
+  // Séance guidée : suivi des étapes à partir du temps et de la distance de l'entraînement.
+  guide: null,
+  texteGuide: null,
+  tick: null,
+  // Bilan de la sortie (temps au-dessus du plafond, alertes, FC max).
+  bilan: creerBilan(),
+  afficheBilan: false,
+  derniereSauvegarde: 0
 }
 
 function aujourdhui() {
@@ -122,6 +150,10 @@ function choisir(index, memoriser) {
   etat.modeFooting = o.modeFooting
   etat.plafond = o.plafond
   etat.fcSeuil = o.fcSeuil
+  etat.bornes = o.bornes
+  etat.guide = o.etapes && o.etapes.length ? creerGuide(o.etapes) : null
+  etat.texteGuide = null
+  etat.guideNeuf = true
   etat.alerte.setPlafond(o.plafond)
   // Changer de séance remet l'alerte à zéro (sans vibration de retour).
   etat.alerte.maj(0, Date.now(), false)
@@ -194,7 +226,8 @@ function construireEcran() {
     text_style: text_style.NONE,
     text: 'Zone --'
   })
-  w.zone.addEventListener(event.CLICK_UP, basculerMode)
+  // Tap sur la pastille : affiche le bilan à la place de la zone (et inversement).
+  w.zone.addEventListener(event.CLICK_UP, basculerBilan)
 
   // Allure instantanée, fournie par l'app Entraînement de la montre.
   createWidget(widget.SPORT_DATA, {
@@ -249,9 +282,66 @@ function arreterCapteur() {
 
 function nouvelleMesure(fc) {
   etat.fc = fc
-  const action = etat.alerte.maj(fc, Date.now(), etat.modeFooting)
+  const maintenant = Date.now()
+  const action = etat.alerte.maj(fc, maintenant, etat.modeFooting)
+  etat.bilan.mesure(fc, maintenant, etat.modeFooting && fc > etat.plafond)
+  if (action === 'alerte') etat.bilan.alerte()
   if (action) vibrer(action)
+  sauverBilan(maintenant)
   afficher()
+}
+
+// Le dernier bilan reste en mémoire sur la montre (consultable à la prochaine sortie).
+function sauverBilan(maintenant) {
+  if (maintenant - etat.derniereSauvegarde < 15000) return
+  etat.derniereSauvegarde = maintenant
+  try {
+    const b = etat.bilan.b
+    localStorage.setItem(
+      CLE_BILAN,
+      JSON.stringify({ jour: etat.jour, seance: etat.titre, auDessusS: Math.round(b.auDessusS), alertes: b.alertes, fcMax: b.fcMax })
+    )
+  } catch (e) {}
+}
+
+function basculerBilan() {
+  etat.afficheBilan = !etat.afficheBilan
+  afficher()
+}
+
+// Toutes les secondes : lit le temps et la distance de l'entraînement et avance dans les étapes.
+function tickGuide() {
+  if (!etat.guide) return
+  try {
+    getSportData({ type: 'duration' }, (r1) => {
+      if (!r1 || r1.code !== 0) return
+      const t = parseDuree(JSON.parse(r1.data)[0].duration)
+      getSportData({ type: 'distance' }, (r2) => {
+        let dM = 0
+        if (r2 && r2.code === 0) dM = Math.round((parseFloat(JSON.parse(r2.data)[0].distance) || 0) * 1000)
+        if (!etat.guide) return
+        const r = etat.guide.maj(t, dM)
+        if (!r) return
+        // Pas de vibration au tout premier calcul (choix de séance ou plan rechargé en cours de route).
+        if (r.transition && !etat.guideNeuf) vibrer(r.transition)
+        etat.guideNeuf = false
+        // Avant le départ (chrono à 0), on garde le titre de la séance.
+        etat.texteGuide = t > 0 ? texteEtape(r) : null
+        afficherMode()
+      })
+    })
+  } catch (e) {
+    console.log('données de séance indisponibles : ' + e)
+  }
+}
+
+function demarrerTick() {
+  if (etat.tick === null) etat.tick = setInterval(tickGuide, 1000)
+}
+
+function arreterTick() {
+  if (etat.tick !== null) clearInterval(etat.tick)
+  etat.tick = null
 }
 
 // Tap en haut de l'écran ou sur la pastille : séance suivante.
@@ -262,7 +352,7 @@ function basculerMode() {
 
 function afficherMode() {
   etat.w.mode.setProperty(prop.MORE, {
-    text: etat.titre,
+    text: etat.texteGuide || etat.titre,
     color: etat.modeFooting ? 0x2f9bff : 0x999999
   })
 }
@@ -271,16 +361,17 @@ function afficher() {
   const w = etat.w
   if (!w.fc) return
   const fc = etat.fc
-  const z = zonePour(fc, etat.fcSeuil, ZONES)
+  const z = zonePour(fc, etat.fcSeuil, ZONES, etat.bornes)
   const enAlerte = etat.modeFooting && etat.alerte.etat.enAlerte
   const couleur = enAlerte ? ROUGE : z ? z.couleur : GRIS
+  const bilan = etat.afficheBilan && !enAlerte
 
   w.fc.setProperty(prop.MORE, { text: fc > 0 ? String(fc) : '--', color: z ? z.couleur : 0xffffff })
   w.anneau.setProperty(prop.MORE, { color: couleur })
-  w.pastille.setProperty(prop.MORE, PASTILLE(couleur))
+  w.pastille.setProperty(prop.MORE, PASTILLE(bilan ? 0x333333 : couleur))
   w.zone.setProperty(prop.MORE, {
-    text: enAlerte ? 'RALENTIS' : z ? `${z.nom} ${z.label}` : 'Zone --',
-    color: enAlerte ? 0xffffff : 0x000000
+    text: enAlerte ? 'RALENTIS' : bilan ? texteBilan(etat.bilan.b, etat.plafond) : z ? `${z.nom} ${z.label}` : 'Zone --',
+    color: enAlerte || bilan ? 0xffffff : 0x000000
   })
 }
 
@@ -294,6 +385,7 @@ DataWidget(
       construireEcran()
       afficherMode()
       demarrerCapteur()
+      demarrerTick()
       this.synchroniserPlan()
     },
 
@@ -301,12 +393,17 @@ DataWidget(
       // Les callbacks sont suspendus quand l'extension n'est pas à l'écran : on relance et on rafraîchit.
       if (etat.jour !== aujourdhui()) appliquerPlan(lirePlanEnCache())
       demarrerCapteur()
+      demarrerTick()
+      tickGuide()
     },
 
     onPause() {},
 
     onDestroy() {
       arreterCapteur()
+      arreterTick()
+      etat.derniereSauvegarde = 0
+      sauverBilan(Date.now())
       try {
         if (vibrator) vibrator.stop()
       } catch (e) {}

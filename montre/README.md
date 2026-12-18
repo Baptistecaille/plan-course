@@ -6,7 +6,7 @@ Un écran de plus dans l'app **Entraînement** de ta montre, pendant la course :
 - ta **zone** (Z1 à Z5, calculée sur ta FC seuil de 182) dans une pastille, et un anneau autour de l'écran de la même couleur ;
 - ton **allure** instantanée (fournie par la montre) ;
 - en mode **FOOTING max 160** : si la FC reste au-dessus de 160 pendant 10 s, **3 vibrations fortes**, la pastille passe au rouge avec « RALENTIS », rappel (2 vibrations) toutes les 30 s tant que tu restes au-dessus, puis **une vibration légère** quand tu redescends à 156 ou moins ;
-- **touche le haut de l'écran ou la pastille** pour passer en mode **LIBRE** (pas d'alerte, pour les séances de seuil, les fractionnés et les Défis de la boucle). Le choix est mémorisé.
+- **touche le haut de l'écran** pour passer en mode **LIBRE** (pas d'alerte, pour les séances de seuil, les fractionnés et les Défis de la boucle). Le choix est mémorisé.
 
 ## Ta montre
 
@@ -17,6 +17,14 @@ Le lien Amazon (ASIN B0C5DM75V1) correspond à l'**Amazfit Cheetah Round 47 mm**
 Une mini-app classique tourne seule : elle ne lance pas l'enregistrement natif de la course, donc pas de séance dans Zepp, pas de synchro Strava, pas de GPS bi-bande géré par la montre. Une **Workout Extension** (Zepp OS 3.5+) est un écran ajouté **dans** l'app Entraînement native : la course est enregistrée normalement et tu ajoutes simplement cet écran à ta liste de pages.
 
 **Limite à connaître** : la doc Zepp indique que quand l'extension n'est pas l'écran affiché, ses callbacks et minuteurs sont suspendus. **L'alerte vibration ne marche donc que quand cet écran est affiché.** Garde-le comme écran principal pendant tes footings. Si tu veux une alerte qui marche quel que soit l'écran, active aussi l'alerte native de la montre (voir plus bas).
+
+## Séances guidées et bilan (v1.3)
+
+- **Séance guidée** : si la séance choisie a des `etapes` dans le plan (Seuil 3x8', 8x400m), le haut de l'écran affiche l'étape en cours et ce qu'il reste, par exemple « Seuil 2/3 5:12 » ou « 400m 3/8 210m ». La montre vibre à chaque changement : **3 fortes** au début d'un intervalle, **2 légères** au début d'une récup, **4 fortes** à la fin. Le suivi se cale sur le chrono et la distance de l'entraînement (donc les pauses sont respectées).
+- **Bilan** : touche la **pastille de zone** pour afficher le bilan de la sortie à la place : temps passé au-dessus du plafond et nombre d'alertes, par exemple « >160 3:12 x2 ». Touche encore pour revenir à la zone. Le dernier bilan est gardé en mémoire sur la montre.
+- **Zones du plan** : si le plan a `zones`, elles remplacent le calcul en % de la FC seuil.
+
+Limite : comme pour l'alerte, le décompte du bilan et les vibrations des étapes ne tournent que quand l'écran FC Footing est affiché. Si tu changes d'écran, l'étape se recale dès que tu reviens, mais les vibrations manquées ne sont pas rejouées.
 
 ## Zones utilisées (FC seuil 182, % de la FC seuil, méthode Friel)
 
