@@ -1,0 +1,15 @@
+{
+  "name": "zepp-fc-footing",
+  "version": "1.0.0",
+  "description": "Extension d'entraînement Zepp OS : FC, zone, allure et alerte vibration en footing",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/logic.test.mjs"
+  },
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "^0.0.50"
+  }
+}
