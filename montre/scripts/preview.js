@@ -1,5 +1,5 @@
-// Lance `zeus preview` en affichant le lien du QR code et un QR code grand format,
-// plus facile à scanner que la version compacte du Terminal.
+// Lance `zeus preview` en affichant aussi le lien contenu dans le QR code,
+// pour pouvoir en refaire un QR code propre en image si le Terminal le rend illisible.
 const { execSync, spawn } = require('child_process')
 const path = require('path')
 const fs = require('fs')
@@ -14,7 +14,7 @@ fs.writeFileSync(
 const g = q.generate;
 q.generate = (u, o, c) => {
   console.log('\\nLIEN QR : ' + u + '\\n');
-  return g(u, { small: false }, c);
+  return g(u, o, c);
 };
 `
 )
@@ -22,4 +22,4 @@ q.generate = (u, o, c) => {
 const env = Object.assign({}, process.env, {
   NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + hook).trim()
 })
-spawn('zeus', ['preview'].concat(process.argv.slice(2)), { stdio: 'inherit', env, shell: true }).on('exit', (c) => process.exit(c || 0))
+spawn('zeus', ['preview'].concat(process.argv.slice(2)), { stdio: 'inherit', env }).on('exit', (c) => process.exit(c || 0))
