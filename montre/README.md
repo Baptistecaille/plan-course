@@ -37,9 +37,10 @@ Le plafond footing (160) est dans le haut de Z1 / bas de Z2, ce qui colle avec t
 - **footing, longue, récup** : mode FOOTING, avec le plafond prévu (160 par défaut, ou le `plafond` de la séance) ;
 - **seuil, fractionné, côtes, etc.** : mode LIBRE, sans alerte ;
 - le **titre de la séance** s'affiche en haut de l'écran, par exemple « Seuil 3x8 min » ;
+- **avant de partir, touche le haut de l'écran pour faire défiler les séances** : séance datée du jour, séances de la semaine (`semaine` dans le plan), puis FOOTING max 160 et LIBRE ;
 - **pas de séance prévue ce jour-là** : FOOTING max 160 par défaut.
 
-Le plan est gardé en mémoire sur la montre : sans téléphone à proximité, elle utilise la dernière version reçue. Si tu touches l'écran pour changer de mode, ton choix l'emporte sur le plan jusqu'à la fin de la journée.
+Le plan est gardé en mémoire sur la montre : sans téléphone à proximité, elle utilise la dernière version reçue. La séance choisie au tap est retenue jusqu'à la fin de la journée.
 
 Le format du fichier est dans `plan.exemple.json` :
 

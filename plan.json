@@ -1,7 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
   "maj": "2026-12-18",
   "fcSeuil": 182,
   "plafondFooting": 160,
+  "semaine": [
+    { "type": "footing", "titre": "Footing 45'" },
+    { "type": "seuil", "titre": "Seuil 3x8'" },
+    { "type": "fractionne", "titre": "8x400m" },
+    { "type": "longue", "titre": "Longue 1h", "plafond": 165 }
+  ],
   "seances": []
 }

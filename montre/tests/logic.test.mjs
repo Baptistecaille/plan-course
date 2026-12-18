@@ -84,3 +84,24 @@ test('alerte : changement de plafond', () => {
   assert.equal(a.maj(166, 21000, true), null)
   assert.equal(a.maj(166, 31000, true), 'alerte')
 })
+
+import { optionsDuPlan } from '../data-widget/common/logic.js'
+
+test('options au tap : séance du jour, semaine, puis footing et libre', () => {
+  const p = {
+    fcSeuil: 182,
+    plafondFooting: 160,
+    seances: [{ date: '2026-12-20', type: 'seuil', titre: 'Seuil 3x8 min' }],
+    semaine: [
+      { type: 'footing', titre: "Footing 45'" },
+      { type: 'longue', titre: 'Longue 1h', plafond: 165 },
+      { type: 'fractionne', titre: '8x400m' }
+    ]
+  }
+  const o = optionsDuPlan(p, '2026-12-20', defauts)
+  assert.deepEqual(o.map((x) => x.titre), ['Seuil 3x8 min', "Footing 45'", 'Longue 1h', '8x400m', 'FOOTING max 160', 'LIBRE'])
+  assert.equal(o[0].modeFooting, false)
+  assert.equal(o[2].plafond, 165)
+  assert.deepEqual(optionsDuPlan(p, '2026-12-21', defauts).length, 5)
+  assert.deepEqual(optionsDuPlan(null, '2026-12-21', defauts).map((x) => x.titre), ['FOOTING max 160', 'LIBRE'])
+})

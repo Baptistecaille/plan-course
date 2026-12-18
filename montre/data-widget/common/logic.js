@@ -101,3 +101,30 @@ export function reglagesDuJour(plan, aujourdhui, defauts) {
     titre: s.titre || null
   }
 }
+
+
+// Liste des séances proposées au tap, dans l'ordre :
+// séance datée du jour (si elle existe), séances de la semaine, puis Footing et Libre génériques.
+export function optionsDuPlan(plan, aujourdhui, defauts) {
+  const fcSeuil = (plan && plan.fcSeuil) || defauts.fcSeuil
+  const plafondDefaut = (plan && plan.plafondFooting) || defauts.plafond
+  const vers = (s) => {
+    const facile = TYPES_FACILES.indexOf(s.type) >= 0
+    return {
+      titre: s.titre || (facile ? 'FOOTING' : 'SEANCE'),
+      modeFooting: facile,
+      plafond: facile && s.plafond ? s.plafond : plafondDefaut,
+      fcSeuil
+    }
+  }
+  const options = []
+  if (plan && Array.isArray(plan.seances)) {
+    plan.seances.filter((x) => x && x.date === aujourdhui).forEach((x) => options.push(vers(x)))
+  }
+  if (plan && Array.isArray(plan.semaine)) {
+    plan.semaine.filter((x) => x && x.type).forEach((x) => options.push(vers(x)))
+  }
+  options.push({ titre: `FOOTING max ${plafondDefaut}`, modeFooting: true, plafond: plafondDefaut, fcSeuil })
+  options.push({ titre: 'LIBRE', modeFooting: false, plafond: plafondDefaut, fcSeuil })
+  return options
+}

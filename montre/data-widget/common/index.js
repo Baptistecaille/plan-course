@@ -21,7 +21,7 @@ import {
   MARGE_RETOUR_BPM,
   ZONES
 } from './config'
-import { zonePour, creerAlerte, reglagesDuJour, dateISO } from './logic'
+import { zonePour, creerAlerte, optionsDuPlan, dateISO } from './logic'
 
 const CLE_MODE = 'modeFooting'
 const CLE_PLAN = 'plan'
@@ -71,8 +71,10 @@ const etat = {
   // Réglages venus du plan (ou de config.js si pas de plan).
   fcSeuil: FC_SEUIL,
   plafond: PLAFOND_FOOTING,
-  titre: null,
-  jour: null
+  titre: 'FOOTING max ' + PLAFOND_FOOTING,
+  jour: null,
+  options: [],
+  index: 0
 }
 
 function aujourdhui() {
@@ -89,33 +91,48 @@ function lirePlanEnCache() {
   }
 }
 
-// Applique la séance du jour : mode, plafond, FC seuil et titre.
-// Le mode choisi à la main (tap) reste prioritaire pour la journée.
+// Construit la liste des séances proposées et applique celle choisie.
+// Par défaut : la séance datée du jour si le plan en a une, sinon la 1re de la semaine.
+// Le choix fait au tap est retenu pour la journée.
 function appliquerPlan(plan) {
   const jour = aujourdhui()
-  const r = reglagesDuJour(plan, jour, { fcSeuil: FC_SEUIL, plafond: PLAFOND_FOOTING })
-  etat.fcSeuil = r.fcSeuil
-  etat.plafond = r.plafond
-  etat.titre = r.titre
-  etat.alerte.setPlafond(r.plafond)
-  const forcage = lireForcage(jour)
-  etat.modeFooting = forcage === null ? r.modeFooting : forcage
+  etat.options = optionsDuPlan(plan, jour, { fcSeuil: FC_SEUIL, plafond: PLAFOND_FOOTING })
   etat.jour = jour
-  if (etat.w.mode) {
-    afficherMode()
-    afficher()
-  }
+  const choix = lireChoix(jour)
+  choisir(choix !== null && choix < etat.options.length ? choix : 0, false)
 }
 
-// Mode forcé à la main pour une date donnée, ou null.
-function lireForcage(jour) {
+// Index choisi à la main pour une date donnée, ou null.
+function lireChoix(jour) {
   try {
     const v = localStorage.getItem(CLE_MODE, '')
     if (!v) return null
-    const [date, mode] = String(v).split('|')
-    return date === jour ? mode === 'oui' : null
+    const [date, index] = String(v).split('|')
+    const n = parseInt(index, 10)
+    return date === jour && n >= 0 ? n : null
   } catch (e) {
     return null
+  }
+}
+
+function choisir(index, memoriser) {
+  const o = etat.options[index]
+  etat.index = index
+  etat.titre = o.titre
+  etat.modeFooting = o.modeFooting
+  etat.plafond = o.plafond
+  etat.fcSeuil = o.fcSeuil
+  etat.alerte.setPlafond(o.plafond)
+  // Changer de séance remet l'alerte à zéro (sans vibration de retour).
+  etat.alerte.maj(0, Date.now(), false)
+  if (memoriser) {
+    try {
+      localStorage.setItem(CLE_MODE, etat.jour + '|' + index)
+    } catch (e) {}
+  }
+  if (etat.w.mode) {
+    afficherMode()
+    afficher()
   }
 }
 
@@ -237,22 +254,15 @@ function nouvelleMesure(fc) {
   afficher()
 }
 
+// Tap en haut de l'écran ou sur la pastille : séance suivante.
 function basculerMode() {
-  etat.modeFooting = !etat.modeFooting
-  try {
-    localStorage.setItem(CLE_MODE, aujourdhui() + '|' + (etat.modeFooting ? 'oui' : 'non'))
-  } catch (e) {}
-  etat.titre = null
-  // Changer de mode remet l'alerte à zéro (sans vibration de retour).
-  etat.alerte.maj(0, Date.now(), false)
+  choisir((etat.index + 1) % etat.options.length, true)
   vibrer('retour')
-  afficherMode()
-  afficher()
 }
 
 function afficherMode() {
   etat.w.mode.setProperty(prop.MORE, {
-    text: etat.titre ? etat.titre : etat.modeFooting ? `FOOTING max ${etat.plafond}` : 'LIBRE',
+    text: etat.titre,
     color: etat.modeFooting ? 0x2f9bff : 0x999999
   })
 }
